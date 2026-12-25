@@ -1,24 +1,30 @@
 import { isUint8Array } from "./isUint8Array";
 
+// Table-driven hex: avoids per-byte toString/padStart joins and Array.includes checks.
+const HEX: string[] = new Array( 256 );
+for( let i = 0; i < 256; i++ ) HEX[i] = (i < 16 ? "0" : "") + i.toString(16);
+
+const VAL = new Int16Array( 128 );
+for( let i = 0; i < 128; i++ ) VAL[i] = -1;
+for( let c = 0; c < 10; c++ ) VAL[48 + c] = c;
+for( let c = 0; c < 6; c++ )
+{
+    VAL[97 + c] = 10 + c;
+    VAL[65 + c] = 10 + c;
+}
+
 export function toHex( buff: Uint8Array ): string
 {
     if( !isUint8Array( buff ) )
     throw new TypeError('toHex expects an `Uint8Array`;');
 
-    const strArr: string[] = new Array( buff.length );
-    buff.forEach( (b,i) => strArr[i] = b.toString(16).padStart(2,'0') );
-    return strArr.join('')
-}
+    const n = buff.length;
+    if( n > 64 && typeof Buffer !== "undefined" )
+    return Buffer.from( buff.buffer, buff.byteOffset, n ).toString("hex");
 
-const hexChars = Object.freeze(
-    Array.from(
-        "0123456789abcdef"
-    )
-);
-
-function isLowerCaseHex( str: string ): boolean
-{
-    return Array.from( str ).every( ch => hexChars.includes( ch ) )
+    let out = "";
+    for( let i = 0; i < n; i++ ) out += HEX[ buff[i] ];
+    return out;
 }
 
 export function fromHex( str: string ): Uint8Array
@@ -26,20 +32,20 @@ export function fromHex( str: string ): Uint8Array
     if( typeof str !== "string" )
     throw new TypeError('fromHex expects an hexadecimal string;');
 
-    str = str.toLowerCase();
-    str = str.length % 2 === 0 ? str : '0'+ str;
+    if( str.length % 2 !== 0 ) str = '0' + str;
     const len = str.length / 2;
-    const arr = new Array<number>( len );
+    const out = new Uint8Array( len );
 
-    for( let i = 0; i < len; i++ )
+    for( let i = 0, j = 0; i < len; i++, j += 2 )
     {
-        const i2 = i * 2;
-        const byte = str.substring( i2, i2 + 2 );
+        const hi = str.charCodeAt( j );
+        const lo = str.charCodeAt( j + 1 );
+        const h = hi < 128 ? VAL[hi] : -1;
+        const l = lo < 128 ? VAL[lo] : -1;
+        if( h < 0 || l < 0 )
+        throw new TypeError('fromHex expects an hexadecimal string; input was: ' + str.toLowerCase() );
 
-        if( !isLowerCaseHex(byte) )
-        throw new TypeError('fromHex expects an hexadecimal string; input was: ' + str )
-
-        arr[i] = parseInt( "0x" + byte )
+        out[i] = (h << 4) | l;
     }
-    return new Uint8Array( arr );
+    return out;
 }
